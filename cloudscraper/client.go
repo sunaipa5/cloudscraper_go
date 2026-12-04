@@ -104,3 +104,22 @@ func Init(mobile bool) (*CloudScrapper, error) {
 
 	return &p, nil
 }
+
+func InitCustom(mobile bool, ja3, userAgent string) (*CloudScrapper, error) {
+	browserConf, err := getUserAgents(mobile)
+	if err != nil {
+		return nil, err
+	}
+
+	cycleTstClient := cycletls.Init()
+
+	p := CloudScrapper{
+		client:        cycleTstClient,
+		defaultHeader: browserConf.Headers,
+		ja3:           ja3,
+		userAgent:     userAgent,
+		respChan:      make(chan cycletls.Response, 100), // Buffered channel for async Queue responses
+	}
+
+	return &p, nil
+}

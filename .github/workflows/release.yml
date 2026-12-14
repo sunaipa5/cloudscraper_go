@@ -21,7 +21,7 @@ jobs:
       - name: Fetch All Tags
         run: git fetch --tags --force
 
-      - name: Create Draft Release
+      - name: Create or Update Draft Release
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -39,16 +39,30 @@ jobs:
           done
           echo "" >> notes.md
 
-          gh release create "$NEXT_TAG" --draft --title "$NEXT_TAG" --notes-file notes.md
+          if gh release view "$NEXT_TAG" >/dev/null 2>&1; then
+            gh release edit "$NEXT_TAG" --title "$NEXT_TAG" --notes-file notes.md --target "${{ github.sha }}"
+          else
+            gh release create "$NEXT_TAG" --draft --title "$NEXT_TAG" --notes-file notes.md
+          fi
 
-      - name: Publish Latest Draft
+      - name: Publish Latest Draft & Clean Up Old Drafts
         if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          DRAFT_TAG=$(gh release list --limit 10 --json tagName,isDraft --jq '[.[] | select(.isDraft == true)][0].tagName')
-          if [ -z "$DRAFT_TAG" ]; then
+          DRAFTS=$(gh release list --limit 50 --json tagName,isDraft --jq '[.[] | select(.isDraft == true) | .tagName]')
+          LATEST_DRAFT=$(echo "$DRAFTS" | jq -r '.[0] // empty')
+
+          if [ -z "$LATEST_DRAFT" ]; then
             echo "No draft release found."
             exit 1
           fi
-          gh release edit "$DRAFT_TAG" --draft=false
+
+          echo "Publishing latest draft: $LATEST_DRAFT"
+          gh release edit "$LATEST_DRAFT" --draft=false
+
+          OLD_DRAFTS=$(echo "$DRAFTS" | jq -r '.[1:][]')
+          for OLD in $OLD_DRAFTS; do
+            echo "Deleting old draft: $OLD"
+            gh release delete "$OLD" --yes --cleanup-tag
+          done
